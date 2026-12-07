@@ -135,7 +135,11 @@ class Verdict(StrEnum):
     """The provider itself is not running, so repair would fail. Wait."""
 
     NEVER_STARTED = "never_started"
-    """Created but never started; nothing to infer from timestamps yet."""
+    """Created but never started; nothing to infer from timestamps yet.
+
+    On a normal pass this is left alone. After an observed provider recreate,
+    reconcile starts these — Unraid cascades often leave replacements unstarted.
+    """
 
     STOPPED = "stopped"
     """Not running, so it holds no namespace; it joins the current one when next started."""

@@ -43,6 +43,10 @@ when a container is observed healthy. A brand-new install has no snapshots
 yet; the first healthy pass records them. `status` shows `no snapshot yet`
 until then.
 
+If Unraid (or another helper) already created replacements attached to the new
+provider but left them unstarted, Tetherd starts those on the recreate pass —
+`status` would otherwise say `never_started` and do nothing.
+
 ## a container shows as 3rd Party in the Unraid Docker tab after a rebuild
 
 That label was already missing before Tetherd touched it. Tetherd preserves

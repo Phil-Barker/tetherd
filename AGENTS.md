@@ -71,6 +71,9 @@ to existing installs. See `docs/maintainer/publishing.md`.
 
 ## Testing
 
+Run the CI checks locally **before pushing** a branch or opening a PR — GitHub
+Actions runs the same four commands and will fail on the first one that breaks:
+
 ```bash
 uv run ruff check .
 uv run ruff format --check .

@@ -496,8 +496,10 @@ class TestProviderRecreateRace:
 
         assert [result.action for result in report.repairs] == [Action.START, Action.START]
         assert all(result.succeeded for result in report.repairs)
-        assert docker.by_name("qbittorrent")["State"]["Running"] is True
-        assert docker.by_name("prowlarr")["State"]["Running"] is True
+        qbittorrent = docker.by_name("qbittorrent")
+        prowlarr = docker.by_name("prowlarr")
+        assert qbittorrent is not None and qbittorrent["State"]["Running"] is True
+        assert prowlarr is not None and prowlarr["State"]["Running"] is True
 
     def test_a_dependent_replaced_during_an_earlier_repair_is_left_alone(
         self, tmp_path: Path

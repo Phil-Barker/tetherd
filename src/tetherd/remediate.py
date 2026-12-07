@@ -59,6 +59,7 @@ class Action(StrEnum):
     """What was done, or would be done, to repair a container."""
 
     NONE = "none"
+    START = "start"
     RESTART = "restart"
     RECREATE = "recreate"
 
@@ -137,6 +138,46 @@ class Remediator:
         a substitute even if the timestamps would have allowed one.
         """
         return self._recreate(container, provider, Verdict.FORCED)
+
+    def start_never_started(
+        self, container: ContainerInfo, provider: ContainerInfo
+    ) -> RemediationResult:
+        """Start a container that was created against the provider but never run.
+
+        Used only after we observed the provider being recreated. Unraid (or a
+        helper that stops dependents before recreating the VPN) often leaves
+        replacements in the created state; leaving them alone looks like
+        "nothing to do" while the apps stay down. A deliberate user stop has a
+        real StartedAt and is handled as STOPPED instead.
+        """
+        if self._dry_run:
+            return self._planned(
+                container,
+                Verdict.NEVER_STARTED,
+                Action.START,
+                "start it (created during a provider recreate but never started)",
+            )
+
+        try:
+            self._docker.start(container.id)
+        except ContainerOperationError as exc:
+            # Create-without-start against a dead network reference fails here;
+            # escalate to a rebuild from snapshot.
+            rebuilt = self._recreate(container, provider, Verdict.NEVER_STARTED)
+            return _escalated(rebuilt, f"start failed: {exc.detail}")
+
+        healthy, why = self._wait_until_healthy(container.name, provider)
+        if healthy:
+            return RemediationResult(
+                container=container.name,
+                verdict=Verdict.NEVER_STARTED,
+                action=Action.START,
+                succeeded=True,
+                detail=f"started after provider recreate; now {why}",
+            )
+
+        rebuilt = self._recreate(container, provider, Verdict.NEVER_STARTED)
+        return _escalated(rebuilt, f"started, but it did not recover: {why}")
 
     def recover_interrupted(self) -> list[RemediationResult]:
         """Restore any container left renamed aside by an interrupted rebuild.

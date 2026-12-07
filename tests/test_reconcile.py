@@ -470,6 +470,35 @@ class TestProviderRecreateRace:
         assert report.repairs == []
         assert all(a.verdict is Verdict.HEALTHY for a in report.assessments)
 
+    def test_never_started_dependents_are_started_after_provider_recreate(
+        self, docker: FakeDocker, tmp_path: Path
+    ) -> None:
+        """Unraid / pia-wg-refresh often leave replacements created but not started."""
+        wire(docker, dependents=("qbittorrent", "prowlarr"))
+        settings = settings_for(tmp_path, provider_recreate_settle_seconds=15.0)
+        reconciler(docker, settings).run_once()
+        _replace_provider(docker)
+
+        def cascade_leaves_created_only(_seconds: float) -> None:
+            for name in ("qbittorrent", "prowlarr"):
+                docker.remove(name)
+                docker.add(
+                    make_inspect(
+                        container_id=f"{name}-new".ljust(64, "0"),
+                        name=name,
+                        running=False,
+                        started_at=None,
+                        network_mode=f"container:{NEW_PROVIDER_ID}",
+                    )
+                )
+
+        report = reconciler(docker, settings, sleep=cascade_leaves_created_only).run_once()
+
+        assert [result.action for result in report.repairs] == [Action.START, Action.START]
+        assert all(result.succeeded for result in report.repairs)
+        assert docker.by_name("qbittorrent")["State"]["Running"] is True
+        assert docker.by_name("prowlarr")["State"]["Running"] is True
+
     def test_a_dependent_replaced_during_an_earlier_repair_is_left_alone(
         self, tmp_path: Path
     ) -> None:

@@ -142,8 +142,9 @@ class Reconciler:
         # replaced the VPN container and may now be rebuilding every dependent
         # itself. Acting in the middle of that cascade is how a name conflict
         # is reported as a failed repair of a container that is already fine.
+        provider_recreated = bool(known and provider.id not in known)
         settle = self._settings.provider_recreate_settle_seconds
-        if known and provider.id not in known and settle > 0:
+        if provider_recreated and settle > 0:
             notes.append(
                 f"provider {provider.name} was recreated; waiting {settle:g}s "
                 "in case another process is already rebuilding its dependents"
@@ -204,7 +205,14 @@ class Reconciler:
                     snapshotted.append(dependent.name)
                 continue
 
-            result = self._remediator.remediate(assessment, provider)
+            # Cascade debris: Unraid / pia-wg-refresh left a correctly attached
+            # container created but never started. Normal assessment leaves that
+            # alone (it looks like a fresh install); after a provider recreate we
+            # just observed, start it.
+            if provider_recreated and assessment.verdict is Verdict.NEVER_STARTED:
+                result = self._remediator.start_never_started(dependent, provider)
+            else:
+                result = self._remediator.remediate(assessment, provider)
             results.append(result)
 
             if result.succeeded and (
@@ -333,6 +341,11 @@ def notifications_for(report: ReconcileReport, notify_on_healthy_runs: bool) -> 
 def _repair_title(results: Sequence[RemediationResult]) -> str:
     if len(results) == 1:
         result = results[0]
-        verb = "restarted" if result.action is Action.RESTART else "rebuilt"
+        if result.action is Action.START:
+            verb = "started"
+        elif result.action is Action.RESTART:
+            verb = "restarted"
+        else:
+            verb = "rebuilt"
         return f"Tetherd {verb} {result.container}"
     return f"Tetherd repaired {len(results)} containers"

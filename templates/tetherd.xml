@@ -16,8 +16,8 @@
   <Icon>https://raw.githubusercontent.com/Phil-Barker/tetherd/main/img/tetherd-logo-500px.png</Icon>
   <TemplateURL>https://raw.githubusercontent.com/Phil-Barker/unraid-templates/main/tetherd/tetherd.xml</TemplateURL>
   <ReadMe>https://raw.githubusercontent.com/Phil-Barker/tetherd/main/README.md</ReadMe>
-  <Changes>v0.1.4: Doctor no longer false-flags published ports when Network Type is container:provider. dockerMan drops those ports, so Apply still succeeds. Extra Parameters form is still warned.</Changes>
-  <Date>2026-10-29</Date>
+  <Changes>v0.1.5: After the VPN container is recreated, Tetherd now starts dependents that were left created but never started (Unraid cascades, pia-wg-refresh with RECREATE_DEPENDENTS=false), instead of reporting nothing to do.</Changes>
+  <Date>2026-12-09</Date>
   <MinVer>7.0</MinVer>
   <License>MIT</License>
 

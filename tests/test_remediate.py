@@ -238,16 +238,26 @@ class TestRebuildTier:
 
         assert docker.by_name("qbittorrent")["State"]["Running"] is True  # type: ignore[index]
 
-    def test_a_stopped_container_is_rebuilt_but_left_stopped(
+    def test_a_stopped_container_with_a_dead_ref_is_started_after_rebuild(
         self, docker: FakeDocker, store: SnapshotStore
     ) -> None:
-        """A container the user deliberately stopped must not be started by a repair."""
-        dependent, provider = scenario(docker, provider_id=PROVIDER_NEW, dependent_running=False)
+        """pia-wg-refresh stops dependents before recreating Gluetun.
+
+        A rebuild that left the replacement created-but-not-started looked
+        successful, then later passes treated NEVER_STARTED as nothing to do.
+        """
+        dependent, provider = scenario(
+            docker,
+            provider_id=PROVIDER_NEW,
+            dependent_ref=PROVIDER_OLD,
+            dependent_running=False,
+        )
 
         result = build(docker, store).remediate(assess(dependent, provider), provider)
 
         assert result.succeeded, result.detail
-        assert docker.by_name("qbittorrent")["State"]["Running"] is False  # type: ignore[index]
+        assert result.action is Action.RECREATE
+        assert docker.by_name("qbittorrent")["State"]["Running"] is True  # type: ignore[index]
 
     def test_port_bindings_are_stripped_and_reported(
         self, docker: FakeDocker, store: SnapshotStore

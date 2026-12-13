@@ -47,6 +47,11 @@ If Unraid (or another helper) already created replacements attached to the new
 provider but left them unstarted, Tetherd starts those on the recreate pass —
 `status` would otherwise say `never_started` and do nothing.
 
+If a helper such as pia-wg-refresh stops dependents before recreating the VPN
+(`RECREATE_DEPENDENTS=false`) and leaves Tetherd to rebuild them, those rebuilds
+are started. Leaving the replacements created-but-not-started used to look like
+a successful repair while later passes did nothing.
+
 ## a container shows as 3rd Party in the Unraid Docker tab after a rebuild
 
 That label was already missing before Tetherd touched it. Tetherd preserves

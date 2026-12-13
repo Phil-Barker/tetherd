@@ -136,6 +136,9 @@ class FakeDocker:
 
         config = {key: value for key, value in body.items() if key != "HostConfig"}
         container_id = next(self._ids)
+        # wire() and other fixtures often pre-seed numeric IDs; never collide.
+        while container_id in self.containers:
+            container_id = next(self._ids)
         self.containers[container_id] = {
             "Id": container_id,
             "Name": f"/{name}",

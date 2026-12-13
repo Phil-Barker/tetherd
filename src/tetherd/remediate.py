@@ -294,8 +294,12 @@ class Remediator:
                 self._docker.rename(container.id, aside)
 
             created_id = self._docker.create(request.name, request.body)
-            if was_running or not existed:
-                self._docker.start(created_id)
+            # Always start. Leaving a rebuilt container in the created state
+            # looks successful, then later passes see NEVER_STARTED and do
+            # nothing — which is how pia-wg-refresh cascades left every app
+            # down after Gluetun was recreated. A deliberate user stop is
+            # STOPPED with a live provider ref and never reaches rebuild.
+            self._docker.start(created_id)
         except ContainerOperationError as exc:
             if _is_name_conflict(exc.detail) and self._replacement_already_in_place(
                 container.name, provider
@@ -305,16 +309,15 @@ class Remediator:
                 return self._left_in_place(container.name, provider)
             return self._roll_back(container, verdict, aside, was_running, exc.detail)
 
-        if was_running or not existed:
-            healthy, why = self._wait_until_healthy(container.name, provider)
-            if not healthy:
-                return self._roll_back(
-                    container,
-                    verdict,
-                    aside,
-                    was_running,
-                    f"the replacement did not recover: {why}",
-                )
+        healthy, why = self._wait_until_healthy(container.name, provider)
+        if not healthy:
+            return self._roll_back(
+                container,
+                verdict,
+                aside,
+                was_running,
+                f"the replacement did not recover: {why}",
+            )
 
         # Only now is the original expendable.
         if aside is not None:

@@ -499,6 +499,35 @@ class TestProviderRecreateRace:
         assert docker.by_name("qbittorrent")["State"]["Running"] is True  # type: ignore[index]
         assert docker.by_name("prowlarr")["State"]["Running"] is True  # type: ignore[index]
 
+    def test_dependents_stopped_before_provider_recreate_end_up_running(
+        self, docker: FakeDocker, tmp_path: Path
+    ) -> None:
+        """pia-wg-refresh stops dependents, recreates Gluetun, leaves rebuild to Tetherd.
+
+        Rebuilding a stopped container used to create a correctly attached
+        replacement and then leave it unstarted. The next pass saw NEVER_STARTED
+        with provider_recreated already false, so the apps stayed down forever.
+        """
+        names = ("qbittorrent", "prowlarr", "flaresolverr", "Stash")
+        wire(docker, dependents=names)
+        settings = settings_for(tmp_path, provider_recreate_settle_seconds=15.0)
+        reconciler(docker, settings).run_once()
+
+        for name in names:
+            docker.stop(name)
+        _replace_provider(docker)
+
+        report = reconciler(docker, settings, sleep=lambda _: None).run_once()
+
+        assert [result.action for result in report.repairs] == [Action.RECREATE] * len(names)
+        assert all(result.succeeded for result in report.repairs), report.repairs
+        for name in names:
+            assert docker.by_name(name)["State"]["Running"] is True  # type: ignore[index]
+
+        later = reconciler(docker, settings).run_once()
+        assert later.repairs == []
+        assert all(a.verdict is Verdict.HEALTHY for a in later.assessments)
+
     def test_a_dependent_replaced_during_an_earlier_repair_is_left_alone(
         self, tmp_path: Path
     ) -> None:

@@ -249,6 +249,19 @@ class TestRebuildTier:
         assert result.succeeded, result.detail
         assert docker.by_name("qbittorrent")["State"]["Running"] is False  # type: ignore[index]
 
+    def test_force_start_brings_a_stopped_rebuild_back_up(
+        self, docker: FakeDocker, store: SnapshotStore
+    ) -> None:
+        """Provider-recreate cascades stop children; the replacement must still start."""
+        dependent, provider = scenario(docker, provider_id=PROVIDER_NEW, dependent_running=False)
+
+        result = build(docker, store).remediate(
+            assess(dependent, provider), provider, force_start=True
+        )
+
+        assert result.succeeded, result.detail
+        assert docker.by_name("qbittorrent")["State"]["Running"] is True  # type: ignore[index]
+
     def test_port_bindings_are_stripped_and_reported(
         self, docker: FakeDocker, store: SnapshotStore
     ) -> None:

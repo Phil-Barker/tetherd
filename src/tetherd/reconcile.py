@@ -205,14 +205,29 @@ class Reconciler:
                     snapshotted.append(dependent.name)
                 continue
 
-            # Cascade debris: Unraid / pia-wg-refresh left a correctly attached
-            # container created but never started. Normal assessment leaves that
-            # alone (it looks like a fresh install); after a provider recreate we
-            # just observed, start it.
-            if provider_recreated and assessment.verdict is Verdict.NEVER_STARTED:
-                result = self._remediator.start_never_started(dependent, provider)
+            # Keep dependents up when asked, or after a provider recreate cascade
+            # that left correctly attached replacements unstarted / stopped.
+            force_start = provider_recreated or self._settings.ensure_running
+            if assessment.verdict is Verdict.NEVER_STARTED and force_start:
+                result = self._remediator.start_dependent(
+                    dependent,
+                    provider,
+                    Verdict.NEVER_STARTED,
+                    why_starting=(
+                        "ensure_running is set"
+                        if self._settings.ensure_running and not provider_recreated
+                        else "created during a provider recreate but never started"
+                    ),
+                )
+            elif assessment.verdict is Verdict.STOPPED and self._settings.ensure_running:
+                result = self._remediator.start_dependent(
+                    dependent,
+                    provider,
+                    Verdict.STOPPED,
+                    why_starting="ensure_running is set",
+                )
             else:
-                result = self._remediator.remediate(assessment, provider)
+                result = self._remediator.remediate(assessment, provider, force_start=force_start)
             results.append(result)
 
             if result.succeeded and (

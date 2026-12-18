@@ -107,8 +107,21 @@ class Remediator:
         self._stop_timeout = stop_timeout
         self._sleep = sleep
 
-    def remediate(self, assessment: Assessment, provider: ContainerInfo) -> RemediationResult:
-        """Repair one container, escalating from restart to rebuild if needed."""
+    def remediate(
+        self,
+        assessment: Assessment,
+        provider: ContainerInfo,
+        *,
+        force_start: bool = False,
+    ) -> RemediationResult:
+        """Repair one container, escalating from restart to rebuild if needed.
+
+        ``force_start`` applies when a rebuild replaces a container that was
+        stopped: by default the replacement is left stopped so a deliberate
+        user stop survives repair. Pass true after an observed provider
+        recreate (or when ``ensure_running`` is set) so cascade-stopped
+        children come back up instead of becoming never-started debris.
+        """
         container = assessment.container
 
         if not assessment.needs_action:
@@ -126,10 +139,12 @@ class Remediator:
                 return restarted
             # A restart that does not take hold means the recorded network mode
             # is no longer usable, whatever the timestamps implied.
-            rebuilt = self._recreate(container, provider, assessment.verdict)
+            rebuilt = self._recreate(
+                container, provider, assessment.verdict, force_start=force_start
+            )
             return _escalated(rebuilt, restarted.detail)
 
-        return self._recreate(container, provider, assessment.verdict)
+        return self._recreate(container, provider, assessment.verdict, force_start=force_start)
 
     def rebuild(self, container: ContainerInfo, provider: ContainerInfo) -> RemediationResult:
         """Rebuild regardless of assessed health.
@@ -139,23 +154,26 @@ class Remediator:
         """
         return self._recreate(container, provider, Verdict.FORCED)
 
-    def start_never_started(
-        self, container: ContainerInfo, provider: ContainerInfo
+    def start_dependent(
+        self,
+        container: ContainerInfo,
+        provider: ContainerInfo,
+        verdict: Verdict,
+        *,
+        why_starting: str,
     ) -> RemediationResult:
-        """Start a container that was created against the provider but never run.
+        """Start a dependent that is attached to the provider but not running.
 
-        Used only after we observed the provider being recreated. Unraid (or a
-        helper that stops dependents before recreating the VPN) often leaves
-        replacements in the created state; leaving them alone looks like
-        "nothing to do" while the apps stay down. A deliberate user stop has a
-        real StartedAt and is handled as STOPPED instead.
+        Used after an observed provider recreate (cascade left replacements
+        created-only) and when ``ensure_running`` asks Tetherd to bring stopped
+        children back up. A failed start escalates to a rebuild.
         """
         if self._dry_run:
             return self._planned(
                 container,
-                Verdict.NEVER_STARTED,
+                verdict,
                 Action.START,
-                "start it (created during a provider recreate but never started)",
+                f"start it ({why_starting})",
             )
 
         try:
@@ -163,21 +181,32 @@ class Remediator:
         except ContainerOperationError as exc:
             # Create-without-start against a dead network reference fails here;
             # escalate to a rebuild from snapshot.
-            rebuilt = self._recreate(container, provider, Verdict.NEVER_STARTED)
+            rebuilt = self._recreate(container, provider, verdict, force_start=True)
             return _escalated(rebuilt, f"start failed: {exc.detail}")
 
         healthy, why = self._wait_until_healthy(container.name, provider)
         if healthy:
             return RemediationResult(
                 container=container.name,
-                verdict=Verdict.NEVER_STARTED,
+                verdict=verdict,
                 action=Action.START,
                 succeeded=True,
-                detail=f"started after provider recreate; now {why}",
+                detail=f"started ({why_starting}); now {why}",
             )
 
-        rebuilt = self._recreate(container, provider, Verdict.NEVER_STARTED)
+        rebuilt = self._recreate(container, provider, verdict, force_start=True)
         return _escalated(rebuilt, f"started, but it did not recover: {why}")
+
+    def start_never_started(
+        self, container: ContainerInfo, provider: ContainerInfo
+    ) -> RemediationResult:
+        """Start a container that was created against the provider but never run."""
+        return self.start_dependent(
+            container,
+            provider,
+            Verdict.NEVER_STARTED,
+            why_starting="created during a provider recreate but never started",
+        )
 
     def recover_interrupted(self) -> list[RemediationResult]:
         """Restore any container left renamed aside by an interrupted rebuild.
@@ -226,7 +255,12 @@ class Remediator:
     # -- tier two: recreate ------------------------------------------------
 
     def _recreate(
-        self, container: ContainerInfo, provider: ContainerInfo, verdict: Verdict
+        self,
+        container: ContainerInfo,
+        provider: ContainerInfo,
+        verdict: Verdict,
+        *,
+        force_start: bool = False,
     ) -> RemediationResult:
         # Unraid rebuilds dependents when the provider is updated from the Docker
         # tab. If that already produced a correctly attached replacement, the
@@ -272,7 +306,9 @@ class Remediator:
                 stripped=request.stripped,
             )
 
-        return self._perform_rebuild(container, provider, verdict, request, origin)
+        return self._perform_rebuild(
+            container, provider, verdict, request, origin, force_start=force_start
+        )
 
     def _perform_rebuild(
         self,
@@ -281,9 +317,12 @@ class Remediator:
         verdict: Verdict,
         request: CreateRequest,
         origin: str,
+        *,
+        force_start: bool = False,
     ) -> RemediationResult:
         was_running = container.running
         existed = self._docker.exists(container.id)
+        should_start = was_running or not existed or force_start
         aside: str | None = None
 
         try:
@@ -294,7 +333,7 @@ class Remediator:
                 self._docker.rename(container.id, aside)
 
             created_id = self._docker.create(request.name, request.body)
-            if was_running or not existed:
+            if should_start:
                 self._docker.start(created_id)
         except ContainerOperationError as exc:
             if _is_name_conflict(exc.detail) and self._replacement_already_in_place(
@@ -305,7 +344,7 @@ class Remediator:
                 return self._left_in_place(container.name, provider)
             return self._roll_back(container, verdict, aside, was_running, exc.detail)
 
-        if was_running or not existed:
+        if should_start:
             healthy, why = self._wait_until_healthy(container.name, provider)
             if not healthy:
                 return self._roll_back(

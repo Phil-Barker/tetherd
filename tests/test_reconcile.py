@@ -499,6 +499,77 @@ class TestProviderRecreateRace:
         assert docker.by_name("qbittorrent")["State"]["Running"] is True  # type: ignore[index]
         assert docker.by_name("prowlarr")["State"]["Running"] is True  # type: ignore[index]
 
+    def test_stopped_dependents_are_running_after_tetherd_rebuilds_them(
+        self, docker: FakeDocker, tmp_path: Path
+    ) -> None:
+        """pia-wg-refresh with RECREATE_DEPENDENTS=false stops children, then recreates Gluetun.
+
+        Today's production failure: Tetherd rebuilds those stopped containers (dead
+        provider ref), reports recreate success, but leaves them created-not-started.
+        Later passes see NEVER_STARTED with no provider-recreate flag and do nothing.
+        """
+        wire(docker, dependents=("qbittorrent", "prowlarr"))
+        settings = settings_for(tmp_path, provider_recreate_settle_seconds=15.0)
+        reconciler(docker, settings).run_once()
+        _replace_provider(docker)
+
+        def pia_stops_dependents_only(_seconds: float) -> None:
+            for name in ("qbittorrent", "prowlarr"):
+                payload = docker.by_name(name)
+                assert payload is not None
+                payload["State"]["Running"] = False
+                # Keep StartedAt: these were stopped, not freshly created.
+
+        report = reconciler(docker, settings, sleep=pia_stops_dependents_only).run_once()
+
+        assert [result.action for result in report.repairs] == [
+            Action.RECREATE,
+            Action.RECREATE,
+        ]
+        assert all(result.succeeded for result in report.repairs)
+        assert docker.by_name("qbittorrent")["State"]["Running"] is True  # type: ignore[index]
+        assert docker.by_name("prowlarr")["State"]["Running"] is True  # type: ignore[index]
+
+        # Next interval must not leave them as eternal NEVER_STARTED debris.
+        follow_up = reconciler(docker, settings).run_once()
+        assert follow_up.repairs == []
+        assert all(a.verdict is Verdict.HEALTHY for a in follow_up.assessments)
+
+    def test_ensure_running_starts_a_deliberately_stopped_dependent(
+        self, docker: FakeDocker, tmp_path: Path
+    ) -> None:
+        """Operators with unless-stopped / autostart children want them brought back up."""
+        wire(docker)
+        settings = settings_for(tmp_path, ensure_running=True)
+        reconciler(docker, settings).run_once()
+
+        payload = docker.by_name("qbittorrent")
+        assert payload is not None
+        payload["State"]["Running"] = False
+
+        report = reconciler(docker, settings).run_once()
+
+        assert [result.action for result in report.repairs] == [Action.START]
+        assert report.repairs[0].verdict is Verdict.STOPPED
+        assert docker.by_name("qbittorrent")["State"]["Running"] is True  # type: ignore[index]
+
+    def test_ensure_running_off_still_leaves_stopped_dependents_alone(
+        self, docker: FakeDocker, tmp_path: Path
+    ) -> None:
+        wire(docker)
+        settings = settings_for(tmp_path, ensure_running=False)
+        reconciler(docker, settings).run_once()
+
+        payload = docker.by_name("qbittorrent")
+        assert payload is not None
+        payload["State"]["Running"] = False
+
+        report = reconciler(docker, settings).run_once()
+
+        assert report.repairs == []
+        assert report.assessments[0].verdict is Verdict.STOPPED
+        assert docker.by_name("qbittorrent")["State"]["Running"] is False  # type: ignore[index]
+
     def test_a_dependent_replaced_during_an_earlier_repair_is_left_alone(
         self, tmp_path: Path
     ) -> None:

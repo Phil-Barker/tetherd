@@ -45,7 +45,13 @@ until then.
 
 If Unraid (or another helper) already created replacements attached to the new
 provider but left them unstarted, Tetherd starts those on the recreate pass —
-`status` would otherwise say `never_started` and do nothing.
+`status` would otherwise say `never_started` and do nothing. The same recreate
+pass also starts replacements rebuilt from dependents that were stopped for the
+cascade (for example pia-wg-refresh with `RECREATE_DEPENDENTS=false`).
+
+If you want Tetherd to bring stopped children back up on every pass — not only
+after a provider recreate — set `TETHERD_ENSURE_RUNNING=true`. That matches
+stacks where every dependent uses `unless-stopped` / autostart.
 
 ## a container shows as 3rd Party in the Unraid Docker tab after a rebuild
 

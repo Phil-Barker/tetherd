@@ -167,6 +167,14 @@ class Settings(BaseSettings):
             "dependents so an orchestrator such as Unraid can finish its own rebuilds."
         ),
     )
+    ensure_running: bool = Field(
+        default=False,
+        description=(
+            "Start managed dependents that are stopped or created-but-never-started. "
+            "Use when every child is meant to stay up (unless-stopped / autostart). "
+            "Default false preserves deliberate user stops."
+        ),
+    )
 
     state_dir: Path = Field(
         default=Path("/config"),

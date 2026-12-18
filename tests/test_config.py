@@ -34,6 +34,7 @@ def test_minimal_configuration_has_workable_defaults() -> None:
     assert settings.probe.enabled is False
     assert settings.adopt_orphans is True
     assert settings.provider_recreate_settle_seconds == 15.0
+    assert settings.ensure_running is False
     assert settings.snapshot_dir == Path("/config/snapshots")
 
 

@@ -16,8 +16,8 @@
   <Icon>https://raw.githubusercontent.com/Phil-Barker/tetherd/main/img/tetherd-logo-500px.png</Icon>
   <TemplateURL>https://raw.githubusercontent.com/Phil-Barker/unraid-templates/main/tetherd/tetherd.xml</TemplateURL>
   <ReadMe>https://raw.githubusercontent.com/Phil-Barker/tetherd/main/README.md</ReadMe>
-  <Changes>v0.1.5: After the VPN container is recreated, Tetherd now starts dependents that were left created but never started (Unraid cascades, pia-wg-refresh with RECREATE_DEPENDENTS=false), instead of reporting nothing to do.</Changes>
-  <Date>2026-12-09</Date>
+  <Changes>v0.1.6: After a VPN recreate, rebuilds of stopped dependents are started again (fixes daily "created but never started" outages with pia-wg-refresh). New TETHERD_ENSURE_RUNNING starts stopped/never-started children on every pass for unless-stopped stacks.</Changes>
+  <Date>2026-12-18</Date>
   <MinVer>7.0</MinVer>
   <License>MIT</License>
 
@@ -30,6 +30,7 @@
   <Config Name="Timezone" Target="TZ" Default="UTC" Mode="" Description="Container timezone." Type="Variable" Display="always" Required="false" Mask="false">UTC</Config>
   <Config Name="Include" Target="TETHERD_INCLUDE" Default="" Mode="" Description="If set, only these dependents are managed. Exact names, space or comma separated." Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Exclude" Target="TETHERD_EXCLUDE" Default="" Mode="" Description="Dependents to leave alone. Exact names, space or comma separated." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Ensure running" Target="TETHERD_ENSURE_RUNNING" Default="false" Mode="" Description="Start managed dependents that are stopped or never started. Set true when every child should stay up (unless-stopped / autostart). Default false leaves deliberate stops alone." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
   <Config Name="Probe provider" Target="TETHERD_PROBE__ENABLED" Default="false" Mode="" Description="Actively test that the VPN container can route. Leave false if the image already has a healthcheck (gluetun does)." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
   <Config Name="Notify URLs" Target="TETHERD_NOTIFY__URLS" Default="" Mode="" Description="Apprise URLs (Discord, Telegram, Gotify, ntfy, …). Unraid's own bell is used when /tmp/notifications is mounted." Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Log level" Target="TETHERD_LOG_LEVEL" Default="INFO" Mode="" Description="DEBUG, INFO, WARNING or ERROR." Type="Variable" Display="advanced" Required="false" Mask="false">INFO</Config>

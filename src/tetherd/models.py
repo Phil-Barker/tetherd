@@ -137,12 +137,17 @@ class Verdict(StrEnum):
     NEVER_STARTED = "never_started"
     """Created but never started; nothing to infer from timestamps yet.
 
-    On a normal pass this is left alone. After an observed provider recreate,
-    reconcile starts these — Unraid cascades often leave replacements unstarted.
+    On a normal pass this is left alone unless ``ensure_running`` is set. After
+    an observed provider recreate, reconcile starts these — Unraid cascades
+    often leave replacements unstarted.
     """
 
     STOPPED = "stopped"
-    """Not running, so it holds no namespace; it joins the current one when next started."""
+    """Not running, so it holds no namespace; it joins the current one when next started.
+
+    Left alone by default so a deliberate stop stays stopped. With
+    ``ensure_running``, reconcile starts these on every pass.
+    """
 
     FORCED = "forced"
     """An explicit rebuild requested by the operator, not by assessment."""
